@@ -80,4 +80,7 @@ router.get("/getUsersUniqueIdForAgency", checkAccessWithKey(), UserController.ge
 //get all users with only uniqueId (for create coinSeller dropdown)
 router.get("/getUsersUniqueId", checkAccessWithKey(), UserController.getUsersUniqueId);
 
+// self-delete: user deletes their own account (no admin creds needed — for Play Store compliance)
+router.post("/selfDeleteUser", checkAccessWithKey(), UserController.selfDeleteUser);
+
 module.exports = router;

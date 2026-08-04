@@ -1663,3 +1663,73 @@ exports.getUsersUniqueIdForAgency = async (req, res) => {
     });
   }
 };
+
+// self-delete: user deletes their own account by verifying email + uniqueId (no admin creds needed)
+exports.selfDeleteUser = async (req, res) => {
+  try {
+    const { email, uniqueId } = req.body || {};
+
+    if (!email || !uniqueId) {
+      return res.status(200).json({
+        status: false,
+        message: "email and uniqueId are required",
+      });
+    }
+
+    // Find user — must match both email AND uniqueId, and must not be a fake user
+    const user = await User.findOne({
+      email: email.toLowerCase().trim(),
+      uniqueId: Number(uniqueId),
+      isFake: false,
+    });
+
+    if (!user) {
+      return res.status(200).json({
+        status: false,
+        message:
+          "No account found with the provided email and Unique ID. Please double-check your details.",
+      });
+    }
+
+    // Delete local storage files (profile image, cover image) if hosted locally
+    try {
+      if (user.image) {
+        const parts = user.image.split("storage");
+        if (parts[1]) deleteFile("storage" + parts[1]);
+      }
+      if (user.coverImage) {
+        const parts2 = user.coverImage.split("storage");
+        if (parts2[1]) deleteFile("storage" + parts2[1]);
+      }
+    } catch (e) {
+      console.log("file deletion error", e.message || e);
+    }
+
+    // Remove all related documents in parallel
+    await Promise.all([
+      Follower.deleteMany({
+        $or: [{ fromUserId: user._id }, { toUserId: user._id }],
+      }),
+      Wallet.deleteMany({ userId: user._id }),
+      Purchase.deleteMany({ userId: user._id }),
+      LiveUser.deleteMany({ liveUserId: user._id }),
+      Block.deleteMany({
+        $or: [{ userId: user._id }, { toUserId: user._id }],
+      }),
+    ]);
+
+    // Delete the user document itself
+    await User.findByIdAndDelete(user._id);
+
+    return res.status(200).json({
+      status: true,
+      message: "Your account has been permanently deleted.",
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      status: false,
+      error: error.message || "Server Error",
+    });
+  }
+};
